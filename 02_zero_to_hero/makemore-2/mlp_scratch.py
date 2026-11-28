@@ -22,6 +22,7 @@ num_of_chars = 3
 embeding_dimension = 10
 num_of_input = num_of_chars * embeding_dimension
 num_of_nerons = 200
+vocab_size = 27
 
 
 def convert_to_train_set(words):
@@ -45,9 +46,7 @@ def convert_to_train_set(words):
     return torch.tensor(train_set), torch.tensor(target_set)
 
 
-x, y = convert_to_train_set(words[:2])
-
-
+@torch.no_grad()
 def calculate_loss(x_set, y_set, mlp):
     C, W1, B1, W2, B2 = mlp
     embeding = C[x_set]
@@ -60,36 +59,47 @@ def calculate_loss(x_set, y_set, mlp):
 def mlp(train_set, target_set):
     # train_set, target_set = convert_to_train_set(words)
     # 每个char 用二维embbeding 表示
-    C = torch.randn(27, embeding_dimension, requires_grad=True)
+    C = torch.randn(vocab_size, embeding_dimension)
     num_of_input = num_of_chars * embeding_dimension
     # layer one
-    W1 = torch.randn((num_of_input, num_of_nerons), requires_grad=True)
-    B1 = torch.randn(num_of_nerons, requires_grad=True)
+    """
+    tanh 会导致过大过小的数值收敛到一个数 1 或者 0，导致整个neuron 不会再被更新/dead 
+    https://docs.pytorch.org/docs/2.15/nn.init.html#torch.nn.init.kaiming_normal_
+    有数学论证的
+    """
+    tanh_std = (5 / 3) / (num_of_input**0.5)
+    W1 = torch.randn((num_of_input, num_of_nerons)) * tanh_std
+    B1 = torch.randn(num_of_nerons) * 0.01
     # layer two: 输出27的字符
-    W2 = torch.randn((num_of_nerons, 27), requires_grad=True)
-    B2 = torch.randn(27, requires_grad=True)
+    """
+    tanh 饱和: 预激活值的绝对值很大时, 输出贴近 1 或 -1, 局部导数 1 - t**2 接近 0,
+    梯度传不回去, 这个 neuron 前面的 W1/B1 在这些样本上几乎不更新。
+    如果一个 neuron 对所有样本都饱和, 它就永远不会再更新 (dead neuron)。
+    """
+    # 先乘完再打开 requires_grad: 这样 W2/B2 本身是叶子节点, 梯度才会存在它们身上
+    W2 = torch.randn((num_of_nerons, vocab_size)) * 0.01
+    B2 = torch.randn(vocab_size) * 0
     # learning_rate = 0.1
-    num_of_steps = 30000
-
+    num_of_steps = 200000
 
     parameters = [C, W1, B1, W2, B2]
-    
+    for p in parameters:
+        p.requires_grad = True
+
     # no tained loss: 26.405664443969727, uniform: 3.295836866004329
     print(
-        f"no tained loss: {calculate_loss(train_set, target_set, parameters)}, uniform: {-math.log(1 / 27)}"
+        f"no tained loss: {calculate_loss(train_set, target_set, parameters)}, uniform: {-torch.tensor(1 / 27).log()}"
     )
     # W2 = W2 * 0.01
     # B2 = torch.zeros(27, requires_grad= True, dtype=torch.float)
-    """
-    W2 @ n + b 要越小越好 所以 想办法让这两个小
-    """
-    with torch.no_grad():
-        W2 *= 0.01
-        B2.zero_()
-    # no tained loss after opmize: 3.2845265865325928, uniform: 3.295836866004329
-    print(
-        f"no tained loss after opmize: {calculate_loss(train_set, target_set, parameters)}, uniform: {-math.log(1 / 27)}"
-    )
+
+    # with torch.no_grad():
+    #     W2 *= 0.01
+    #     B2.zero_()
+    # # no tained loss after opmize: 3.2845265865325928, uniform: 3.295836866004329
+    # print(
+    #     f"no tained loss after opmize: {calculate_loss(train_set, target_set, parameters)}, uniform: {-math.log(1 / 27)}"
+    # )
     lr_start, lr_end = 0.1, 0.01
 
     for i in range(num_of_steps):
@@ -109,8 +119,9 @@ def mlp(train_set, target_set):
         embeding.view(-1, 6) -> [n, 6]
         输入的维度要符合 neuron layer 的定义
         """
-        h = embeding.view(-1, num_of_input)
-        layer_1 = torch.tanh(h @ W1 + B1)
+        hpreact = embeding.view(-1, num_of_input)
+
+        layer_1 = torch.tanh(hpreact @ W1 + B1)
         """sencond layer:"""
         logits = layer_1 @ W2 + B2
 
