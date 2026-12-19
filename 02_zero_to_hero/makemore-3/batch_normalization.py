@@ -47,6 +47,7 @@ def convert_to_train_set(words):
             context = context[1:] + [stoi[ch]]
     return torch.tensor(train_set), torch.tensor(target_set)
 
+
 @torch.no_grad()
 def calculate_loss(x_set, y_set, mlp, bnmean, bnstd):
     C, W1, W2, B2, bngain, bnbias = mlp
@@ -83,7 +84,9 @@ def plot_h(hpreact, h, step):
     saturated_ratio = saturated.float().mean().item()
     # 整列都饱和的 neuron 个数: 每一列 (dim 0 是 batch) 全为 True
     dead_neurons = saturated.all(dim=0).sum().item()
-    print(f"step {step}: saturated ratio {saturated_ratio:.3f}, dead neurons {dead_neurons}")
+    print(
+        f"step {step}: saturated ratio {saturated_ratio:.3f}, dead neurons {dead_neurons}"
+    )
 
     fig, axes = plt.subplots(1, 3, figsize=(18, 4))
     # view(-1) 把 [batch_size, num_of_nerons] 拉平成一维, 所有数放进同一个直方图
@@ -222,9 +225,15 @@ x_test, y_test = convert_to_train_set(words[len2:])
 trained_mlp, bnmean_running, bnstd_running = mlp(x_train, y_train)
 
 
-print(f"loss of train set: {calculate_loss(x_train, y_train, trained_mlp, bnmean_running, bnstd_running)}")
-print(f"loss of dev set: {calculate_loss(x_dev, y_dev, trained_mlp, bnmean_running, bnstd_running)}")
-print(f"loss of test set: {calculate_loss(x_test, y_test, trained_mlp, bnmean_running, bnstd_running)}")
+print(
+    f"loss of train set: {calculate_loss(x_train, y_train, trained_mlp, bnmean_running, bnstd_running)}"
+)
+print(
+    f"loss of dev set: {calculate_loss(x_dev, y_dev, trained_mlp, bnmean_running, bnstd_running)}"
+)
+print(
+    f"loss of test set: {calculate_loss(x_test, y_test, trained_mlp, bnmean_running, bnstd_running)}"
+)
 
 
 @torch.no_grad()
