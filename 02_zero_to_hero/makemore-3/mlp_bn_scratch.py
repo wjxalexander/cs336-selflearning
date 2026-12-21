@@ -56,16 +56,17 @@ x_test, y_test = convert_to_train_set(words[len2:])
 
 class Linear:
     def __init__(self, fan_in, fan_out, bias=True):
-        self.weights = torch.randn((fan_in, fan_out)) / fan_in**0.5
+        self.weights = torch.randn(fan_in, fan_out) / fan_in**0.5
         # out_j = x_1 * w_1j + x_2 * w_2j + ... + x_30 * w_30j + b_j
         self.bias = torch.zeros(fan_out) if bias == True else None
     def __call__(self, x):
-        self.out = self.weights @ x
-        if self.bias != None:
+        # self.out = self.weights @ x 矩阵乘法 A @ B 要求 A 的列数等于 B 的行数：
+        self.out = x @ self.weights
+        if self.bias is not None:
             self.out += self.bias
         return self.out
     def parameters(self):
-        return [self.weight] + ([] if self.bias is None else [self.bias]) 
+        return [self.weights] + ([] if self.bias is None else [self.bias]) 
 
 
 class BatchNorm1d:
@@ -114,7 +115,7 @@ layers = [
 ]
 
 with torch.no_grad():
-    layers[-1] * 0.1
+    layers[-1].gamma * 0.1
 
 parameters = [C] + [p for layer in layers for p in layer.parameters()]
 
@@ -128,7 +129,11 @@ for i in range(steps):
     ix = torch.randint(0, x_train.shape[0], (sample_size,))
     x_sample = x_train[ix]
     y_sample = y_train[ix]
-    embeding = C[x_train]
+    embeding = C[x_sample]
+
+    x = embeding.view(embeding.shape[0], -1) # concatenate the vectors
+    if(i==0):
+        print(x.shape)
     for layer in layers:
         x = layer(x)
 
@@ -166,3 +171,4 @@ def word_generator(num_of_samples=10):
                 break
         names.append("".join(itos[i] for i in out))
     return names
+
