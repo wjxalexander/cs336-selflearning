@@ -76,11 +76,13 @@ class BatchNorm1d:
         self.training = True
         self.gamma = torch.ones(dim)
         self.beta = torch.zeros(dim)
-        self.running_mean = torch.zeros(dim) # mean ideally is 0
-        self.running_var = torch.ones(dim)
+        # 形状和 x.mean(dim=0, keepdim=True) 一样是 (1, dim), 更新前后形状不变
+        self.running_mean = torch.zeros((1, dim)) # mean ideally is 0
+        self.running_var = torch.ones((1, dim))
     def __call__(self, x):
         if self.training:
-            x_mean = x.mean(dim=0, keepdim=True) #计算每行平均值
+            # dim=0 沿 batch 维求平均: x 是 (batch, dim), 结果是 (1, dim), 即每个 neuron (每一列) 在这个 batch 上的平均值
+            x_mean = x.mean(dim=0, keepdim=True)
             x_var = x.var(dim=0, keepdim=True)
         else:
             x_mean = self.running_mean
@@ -106,23 +108,29 @@ class Tanh:
 
 C = torch.randn((vocab_size, embeding_dimension))
 
+# 每个 Linear 后面都接 BatchNorm, bias 会被减均值抵消 (梯度实测 ~1e-9), 所以都用 bias=False
 layers = [
-    Linear(num_of_chars * embeding_dimension, num_of_nerons), BatchNorm1d(num_of_nerons), Tanh(),
-    Linear(num_of_nerons, num_of_nerons), BatchNorm1d(num_of_nerons), Tanh(),
-    Linear(num_of_nerons, num_of_nerons), BatchNorm1d(num_of_nerons), Tanh(),
-    Linear(num_of_nerons, num_of_nerons), BatchNorm1d(num_of_nerons), Tanh(),
-    Linear(num_of_nerons, vocab_size), BatchNorm1d(vocab_size)
+    Linear(num_of_chars * embeding_dimension, num_of_nerons, bias=False), BatchNorm1d(num_of_nerons), Tanh(),
+    Linear(num_of_nerons, num_of_nerons, bias=False), BatchNorm1d(num_of_nerons), Tanh(),
+    Linear(num_of_nerons, num_of_nerons, bias=False), BatchNorm1d(num_of_nerons), Tanh(),
+    Linear(num_of_nerons, num_of_nerons, bias=False), BatchNorm1d(num_of_nerons), Tanh(),
+    Linear(num_of_nerons, vocab_size, bias=False), BatchNorm1d(vocab_size)
 ]
 
 with torch.no_grad():
+    # 最后一层输出 logits: 缩小 gamma, 让初始输出接近均匀分布, 初始 loss 接近 -log(1/27) ≈ 3.30
     layers[-1].gamma *= 0.1
+    # 其他 Linear 层乘 tanh 的增益 5/3, 抵消 tanh 对分布的压缩
+    for layer in layers[:-1]:
+        if isinstance(layer, Linear):
+            layer.weights *= 5 / 3
 
 parameters = [C] + [p for layer in layers for p in layer.parameters()]
 
 for p in parameters:
     p.requires_grad = True
 
-steps = 100
+steps = 10000
 sample_size = 32
 
 for i in range(steps):
@@ -144,14 +152,35 @@ for i in range(steps):
 
     loss.backward()
 
-    lr = 0.1 if i < 150000 else 0.01 # step learning rate decay
+    # step learning rate decay: 前 75% 的步数用 0.1, 之后用 0.01 (steps=200000 时就是视频里的 150000)
+    lr = 0.1 if i < int(steps * 0.75) else 0.01
     for p in parameters:
         p.data += -(lr * p.grad)
 
+    # 一共打印 10 次, 不管 steps 设成多少
+    if i % (steps // 10) == 0:
+        print(f"{i:7d}/{steps}: {loss.item():.4f}")
 
+
+# 推理模式: BatchNorm 改用训练时估计的 running 均值/方差
 for layer in layers:
     layer.training = False
 
+
+@torch.no_grad()
+def split_loss(x_set, y_set):
+    x = C[x_set].view(x_set.shape[0], -1)
+    for layer in layers:
+        x = layer(x)
+    return F.cross_entropy(x, y_set).item()
+
+
+print(f"loss of train set: {split_loss(x_train, y_train)}")
+print(f"loss of dev set: {split_loss(x_dev, y_dev)}")
+print(f"loss of test set: {split_loss(x_test, y_test)}")
+
+
+@torch.no_grad()
 def word_generator(num_of_samples=10):
     names = []
 
@@ -176,5 +205,5 @@ def word_generator(num_of_samples=10):
     return names
 
 
-words = word_generator()
-print(words)
+names = word_generator()
+print(names)
