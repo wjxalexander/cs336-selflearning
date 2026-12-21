@@ -115,14 +115,14 @@ layers = [
 ]
 
 with torch.no_grad():
-    layers[-1].gamma * 0.1
+    layers[-1].gamma *= 0.1
 
 parameters = [C] + [p for layer in layers for p in layer.parameters()]
 
 for p in parameters:
     p.requires_grad = True
 
-steps = 200000
+steps = 100
 sample_size = 32
 
 for i in range(steps):
@@ -145,9 +145,12 @@ for i in range(steps):
     loss.backward()
 
     lr = 0.1 if i < 150000 else 0.01 # step learning rate decay
+    for p in parameters:
+        p.data += -(lr * p.grad)
 
-    p.data += -(lr * p.grad)
 
+for layer in layers:
+    layer.training = False
 
 def word_generator(num_of_samples=10):
     names = []
@@ -156,7 +159,7 @@ def word_generator(num_of_samples=10):
         context = [0] * num_of_chars
         out = []
         while True:
-            embeding = C[torch.tensor(context)]
+            embeding = C[torch.tensor([context])]          # [1, 3, 10]
             x = embeding.view(embeding.shape[0], -1)
             for layer in layers:
                 x = layer(x)
@@ -172,3 +175,6 @@ def word_generator(num_of_samples=10):
         names.append("".join(itos[i] for i in out))
     return names
 
+
+words = word_generator()
+print(words)

@@ -160,7 +160,7 @@ def word_generator(num_of_samples=10):
         context = [0] * num_of_chars
         out = []
         while True:
-            embeding = C[torch.tensor(context)]
+            embeding = C[torch.tensor([context])] # (1,block_size,n_embd)
             h = torch.tanh(embeding.view(1, -1) @ W1 + B1)
             logits = h @ W2 + B2
             probs = F.softmax(logits, dim=1)
